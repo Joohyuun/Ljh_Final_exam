@@ -4,6 +4,8 @@
 //  - 라이벌 고슴도치: 랜덤워크로 캔버스를 돌아다녀요.
 //  - 마우스를 누르고 있으면 가시가 길어져요.
 //  - 가시가 닿으면 피(체력)가 줄고, 0이 되면 게임 오버!
+//  - 너무 멀어지면 추위로 둘 다 아파요.
+//  - 적당한 거리를 유지하면 체력이 천천히 회복돼요.
 // ============================================================
 
 const FONT = "'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
@@ -28,13 +30,16 @@ let aimX = 0;          // 내 고슴도치가 따라갈 목표 지점
 let aimY = 0;
 let hasMovedMouse = false; // 마우스를 한 번이라도 움직였는지
 
-// 너무 멀어지면 "외로움"으로 둘 다 피가 줄어요.
-let lonelyTimer = 0;       // 멀리 떨어져 있던 시간(프레임)
-let lonelyFlash = 0;       // 외로움 경고 효과
-let gameReason = "spikes"; // 게임이 끝난 이유: "spikes" 또는 "lonely"
+// 너무 멀어지면 "추위"로 둘 다 피가 줄어요.
+let coldTimer = 0;         // 멀리 떨어져 있던 시간(프레임)
+let coldFlash = 0;         // 추위 경고 효과
+let healTimer = 0;         // 적당한 거리에서 회복되는 시간(프레임)
+let gameReason = "spikes"; // 게임이 끝난 이유: "spikes" 또는 "cold"
 
-const LONELY_TICK = 55;    // 이 프레임마다 한 번씩 피가 줄어요 (약 0.9초)
-const LONELY_DAMAGE = 4;   // 외로울 때 한 번에 줄어드는 피
+const COLD_TICK = 55;      // 이 프레임마다 추위 피해 (약 0.9초)
+const COLD_DAMAGE = 4;     // 추울 때 한 번에 줄어드는 피
+const HEAL_TICK = 40;      // 이 프레임마다 체력 회복 (약 0.67초)
+const HEAL_AMOUNT = 1;     // 회복될 때 한 번에 차는 피
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
@@ -76,7 +81,7 @@ function draw() {
     rival.wander();
 
     handleContact(d);
-    handleLoneliness(d);
+    handleDistance(d);
     checkDeaths();
   } else {
     // 게임이 끝나면 움직임만 멈추고 가시는 천천히 정리돼요.
@@ -92,7 +97,7 @@ function draw() {
 
   hintTimer = max(0, hintTimer - 1);
   hurtVignette = max(0, hurtVignette - 3);
-  lonelyFlash = max(0, lonelyFlash - 2);
+  coldFlash = max(0, coldFlash - 2);
   shake *= 0.86;
 
   // ---------- 화면 흔들림과 함께 게임 세계 그리기 ----------
@@ -118,12 +123,13 @@ function draw() {
   // ---------- UI ----------
   drawHUD();
   drawVignette();
-  drawLonelyVignette();
+  drawColdVignette();
 
   if (gameState === "playing") {
     drawInstructions();
     drawHint();
-    drawLonelyWarning();
+    drawColdWarning();
+    drawWarmHint();
   }
 
   if (gameState === "over") {
@@ -186,43 +192,68 @@ function handleContact(d) {
 }
 
 // ============================================================
-//  외로움 규칙 — 너무 멀어져도 아파요
+//  거리 규칙 — 너무 멀면 춥고, 적당하면 따뜻해요
 // ============================================================
 
-// "이 정도까지는 함께 있는 것"이라고 느끼는 최대 거리
-function maxComfortDistance() {
+// "이 정도까지는 함께 있어야 따뜻한" 최대 거리
+function comfortDistance() {
   return constrain(width * 0.42, 300, 560);
 }
 
-function handleLoneliness(d) {
-  const tooFar = d > maxComfortDistance();
+function handleDistance(d) {
+  const comfort = comfortDistance();
 
-  if (tooFar) {
-    lonelyTimer += 1;
+  // ---------- 너무 멀어요 : 추위 ----------
+  if (d > comfort) {
+    healTimer = 0;
+    coldTimer += 1;
 
-    // 일정 시간마다 둘 다 조금씩 외로워져요.
-    if (lonelyTimer >= LONELY_TICK) {
-      lonelyTimer = 0;
-      lonelyFlash = 110;
-      gameReason = "lonely";
+    if (coldTimer >= COLD_TICK) {
+      coldTimer = 0;
+      coldFlash = 110;
+      gameReason = "cold";
 
-      player.drainHealth(LONELY_DAMAGE);
-      rival.drainHealth(LONELY_DAMAGE);
+      player.drainHealth(COLD_DAMAGE);
+      rival.drainHealth(COLD_DAMAGE);
       shake = max(shake, 3);
 
-      // 두 고슴도치 사이에서 보랏빛 파티클이 흩어져요.
-      spawnLonelyEffect(
+      // 두 고슴도치 사이에서 푸른 파티클이 흩어져요.
+      spawnColdEffect(
         (player.pos.x + rival.pos.x) / 2,
         (player.pos.y + rival.pos.y) / 2
       );
     }
-  } else {
-    // 다시 가까워지면 외로움이 천천히 풀려요.
-    lonelyTimer = max(0, lonelyTimer - 2);
+    return;
+  }
+
+  // 가까워지면 추위가 서서히 풀려요.
+  coldTimer = max(0, coldTimer - 2);
+
+  // 너무 가까우면 가시가 위험하니 회복은 잠깐 쉬어요.
+  if (d < 130) {
+    healTimer = max(0, healTimer - 2);
+    return;
+  }
+
+  // ---------- 적당한 거리 : 따뜻해서 회복 ----------
+  healTimer += 1;
+
+  if (healTimer >= HEAL_TICK) {
+    healTimer = 0;
+
+    const healedPlayer = player.heal(HEAL_AMOUNT);
+    const healedRival = rival.heal(HEAL_AMOUNT);
+
+    if (healedPlayer || healedRival) {
+      spawnHealEffect(
+        (player.pos.x + rival.pos.x) / 2,
+        (player.pos.y + rival.pos.y) / 2 - 30
+      );
+    }
   }
 }
 
-function spawnLonelyEffect(x, y) {
+function spawnColdEffect(x, y) {
   hitSparks.burst(x, y, 12, {
     angle: -HALF_PI,
     spread: PI,
@@ -233,7 +264,22 @@ function spawnLonelyEffect(x, y) {
     sizeMin: 2,
     sizeMax: 4.5,
     gravity: -0.02,
-    colors: [color(170, 145, 220), color(205, 178, 235), color(140, 150, 220)]
+    colors: [color(150, 195, 240), color(200, 225, 250), color(120, 160, 225)]
+  });
+}
+
+function spawnHealEffect(x, y) {
+  hitSparks.burst(x, y, 6, {
+    angle: -HALF_PI,
+    spread: PI * 0.8,
+    speedMin: 0.8,
+    speedMax: 2.6,
+    lifeMin: 20,
+    lifeMax: 40,
+    sizeMin: 2,
+    sizeMax: 4,
+    gravity: -0.03,
+    colors: [color(140, 220, 160), color(255, 225, 150), color(255, 245, 200)]
   });
 }
 
@@ -325,8 +371,9 @@ function restartGame() {
   shake = 0;
   hurtVignette = 0;
   hintTimer = 0;
-  lonelyTimer = 0;
-  lonelyFlash = 0;
+  coldTimer = 0;
+  coldFlash = 0;
+  healTimer = 0;
 
   if (!hasMovedMouse) {
     aimX = width / 2;
@@ -430,16 +477,17 @@ function drawBond() {
   if (!player || !rival || gameState === "over") return;
 
   const d = dist(player.pos.x, player.pos.y, rival.pos.x, rival.pos.y);
-  const comfort = maxComfortDistance();
+  const comfort = comfortDistance();
   const tooFar = d > comfort;
   const tooClose = d < 130;
+  const warm = !tooFar && !tooClose;
 
   let lineColor = color(120, 190, 150, 95);
   let heartColor = color(238, 120, 140, 170);
 
   if (tooFar) {
-    lineColor = color(150, 120, 210, 125);
-    heartColor = color(160, 130, 210, 175);
+    lineColor = color(90, 150, 220, 130);
+    heartColor = color(110, 165, 230, 180);
   } else if (tooClose) {
     lineColor = color(240, 120, 110, 110);
     heartColor = color(240, 120, 120, 175);
@@ -471,12 +519,21 @@ function drawBond() {
   const my = (ay + by) / 2;
   const closeness = constrain(1 - d / (comfort * 1.35), 0.18, 1);
   const beat = 1 + sin(frameCount * 0.12) * 0.12;
+  const heartY = my + sin(frameCount * 0.06) * 4;
 
-  drawHeart(mx, my + sin(frameCount * 0.06) * 4, 16 * closeness * beat, heartColor);
+  // 적당한 거리에서는 하트 주변이 따뜻하게 빛나요.
+  if (warm) {
+    noStroke();
+    const glow = 0.5 + 0.5 * sin(frameCount * 0.1);
+    fill(150, 220, 165, 26 + 20 * glow);
+    circle(mx, heartY, 48 + glow * 10);
+  }
+
+  drawHeart(mx, heartY, 16 * closeness * beat, heartColor);
 
   if (tooFar) {
-    drawHeart(mx - 30, my + 12, 8, color(160, 130, 210, 100));
-    drawHeart(mx + 28, my - 8, 6, color(160, 130, 210, 80));
+    drawHeart(mx - 30, my + 12, 8, color(110, 165, 230, 110));
+    drawHeart(mx + 28, my - 8, 6, color(110, 165, 230, 85));
   }
 }
 
@@ -508,7 +565,7 @@ function drawHUD() {
   textStyle(NORMAL);
   textSize(12);
   fill(150, 118, 92, 185);
-  text("가까우면 가시, 멀면 외로움", width / 2, 54);
+  text("가까우면 가시, 멀면 추위", width / 2, 54);
 
   // 체력 카드
   const cardW = min(250, (width - 80) / 2);
@@ -575,12 +632,12 @@ function drawHealthCard(x, y, w, h, hedgehog, title, subtitle) {
 
 function drawInstructions() {
   const line1 = "마우스로 이동  ·  클릭(누르고 있기)으로 가시 세우기";
-  const line2 = "가시에 닿거나 너무 멀어지면 피가 줄어요";
+  const line2 = "너무 가까우면 가시, 너무 멀면 추위 — 적당한 거리에서 회복";
 
   // 화면이 좁으면 글씨를 자동으로 줄여요.
   let fontSize = 13;
   textSize(fontSize);
-  while (textWidth(line1) > width - 70 && fontSize > 9) {
+  while (max(textWidth(line1), textWidth(line2)) > width - 70 && fontSize > 9) {
     fontSize -= 0.5;
     textSize(fontSize);
   }
@@ -662,9 +719,9 @@ function drawCursor() {
   circle(aimX, aimY, 3);
 }
 
-// 외로울 때 화면 가장자리가 보랏빛으로 물들어요.
-function drawLonelyVignette() {
-  if (lonelyFlash <= 0) return;
+// 추울 때 화면 가장자리가 푸르스름하게 물들어요.
+function drawColdVignette() {
+  if (coldFlash <= 0) return;
 
   const ctx = drawingContext;
   const g = ctx.createRadialGradient(
@@ -676,20 +733,23 @@ function drawLonelyVignette() {
     max(width, height) * 0.72
   );
 
-  const alpha = 0.22 * (lonelyFlash / 110);
-  g.addColorStop(0, "rgba(140, 110, 210, 0)");
-  g.addColorStop(1, `rgba(140, 110, 210, ${alpha})`);
+  const alpha = 0.22 * (coldFlash / 110);
+  g.addColorStop(0, "rgba(90, 140, 215, 0)");
+  g.addColorStop(1, `rgba(90, 140, 215, ${alpha})`);
 
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, width, height);
 }
 
 // 너무 멀어졌을 때 띄우는 경고 문구
-function drawLonelyWarning() {
-  if (lonelyTimer <= 0) return;
+function drawColdWarning() {
+  if (coldTimer <= 0) return;
+
+  const d = dist(player.pos.x, player.pos.y, rival.pos.x, rival.pos.y);
+  if (d <= comfortDistance()) return; // 이미 따뜻한 거리면 숨겨요.
 
   const pulse = 0.6 + 0.4 * sin(frameCount * 0.18);
-  const msg = "너무 멀어요! 외로워서 둘 다 피가 줄어요";
+  const msg = "너무 멀어요! 추워서 둘 다 피가 줄어요";
 
   textSize(13);
   textStyle(BOLD);
@@ -698,7 +758,34 @@ function drawLonelyWarning() {
   const y = height - 178;
 
   noStroke();
-  fill(150, 120, 210, 95 + 70 * pulse);
+  fill(90, 145, 215, 95 + 70 * pulse);
+  rect(x, y, w, 34, 17);
+
+  fill(255, 255, 255, 245);
+  textAlign(CENTER, CENTER);
+  text(msg, width / 2, y + 17);
+  textStyle(NORMAL);
+}
+
+// 적당한 거리를 유지하면 체력이 회복된다는 안내
+function drawWarmHint() {
+  if (gameState !== "playing") return;
+
+  const d = dist(player.pos.x, player.pos.y, rival.pos.x, rival.pos.y);
+  if (d < 130 || d > comfortDistance()) return;
+  if (player.health >= player.maxHealth && rival.health >= rival.maxHealth) return;
+
+  const pulse = 0.6 + 0.4 * sin(frameCount * 0.12);
+  const msg = "따뜻해요! 피가 천천히 회복되고 있어요";
+
+  textSize(13);
+  textStyle(BOLD);
+  const w = textWidth(msg) + 42;
+  const x = width / 2 - w / 2;
+  const y = height - 178;
+
+  noStroke();
+  fill(100, 180, 130, 90 + 60 * pulse);
   rect(x, y, w, 34, 17);
 
   fill(255, 255, 255, 245);
@@ -723,9 +810,9 @@ function drawGameOver() {
   } else if (gameResult === "lose") {
     title = "당신이 쓰러졌다";
     subtitle = "가까이 다가간 만큼, 더 아팠다.";
-  } else if (gameReason === "lonely") {
-    title = "둘 다 외로움에 쓰러졌다";
-    subtitle = "너무 멀리 떨어져 있던 시간이 길었다.";
+  } else if (gameReason === "cold") {
+    title = "둘 다 추위에 쓰러졌다";
+    subtitle = "서로의 온기가 필요했다.";
   } else {
     title = "서로가 서로를 찔렀다";
     subtitle = "너무 가까웠던 두 고슴도치의 끝.";
@@ -746,7 +833,7 @@ function drawGameOver() {
 
   fill(198, 112, 74, 235 * t);
   textSize(13);
-  text("고슴도치 딜레마 — 가까우면 아프고, 멀면 외롭다.", width / 2, cy + 48);
+  text("고슴도치 딜레마 — 가까우면 아프고, 멀면 춥다.", width / 2, cy + 48);
 
   fill(140, 110, 88, 175 * t);
   textSize(13);

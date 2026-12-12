@@ -153,7 +153,7 @@ class Hedgehog {
     return true;
   }
 
-  // 외로움처럼 "맞은 게 아니라 서서히 아픈" 피해는 쿨타임 없이 적용해요.
+  // 추위처럼 "맞은 게 아니라 서서히 아픈" 피해는 쿨타임 없이 적용해요.
   drainHealth(amount) {
     if (this.dead) return false;
 
@@ -165,6 +165,14 @@ class Hedgehog {
       this.dead = true;
     }
 
+    return true;
+  }
+
+  // 적당한 거리를 유지하면 체력이 천천히 회복돼요.
+  heal(amount) {
+    if (this.dead || this.health >= this.maxHealth) return false;
+
+    this.health = min(this.maxHealth, this.health + amount);
     return true;
   }
 
