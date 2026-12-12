@@ -153,25 +153,49 @@ class Hedgehog {
     return true;
   }
 
+  // 외로움처럼 "맞은 게 아니라 서서히 아픈" 피해는 쿨타임 없이 적용해요.
+  drainHealth(amount) {
+    if (this.dead) return false;
+
+    this.health = max(0, this.health - amount);
+    this.hurtFlash = max(this.hurtFlash, 6);
+
+    if (this.health <= 0) {
+      this.health = 0;
+      this.dead = true;
+    }
+
+    return true;
+  }
+
   // ---------- 그리기 ----------
 
   display() {
     const bob = sin(this.walkPhase + frameCount * 0.04) * 2;
     const f = this.facing;
+    const flash = this.hurtFlash > 0 && frameCount % 6 < 3;
 
-    // 바닥 그림자
+    // 바닥 그림자 (하얀 배경이라 아주 연하게)
     noStroke();
-    fill(0, 0, 0, 70);
-    ellipse(this.pos.x, this.pos.y + 36, 84, 18);
+    fill(140, 105, 70, 26);
+    ellipse(this.pos.x, this.pos.y + 38, 86, 16);
 
     push();
     translate(this.pos.x, this.pos.y + bob);
     rotate(constrain(this.vel.x * 0.008, -0.07, 0.07));
 
+    // 동그란 귀 (몸통 뒤에 살짝 보여요)
+    fill(150, 108, 74);
+    circle(-29, -28, 24);
+    circle(29, -28, 24);
+    fill(236, 174, 166);
+    circle(-29, -28, 12);
+    circle(29, -28, 12);
+
     // 가시를 세우면 위험 범위가 은은하게 보여요.
     if (this.spikeExtend > 0.14) {
       noFill();
-      stroke(255, 180, 90, 55 * this.spikeExtend);
+      stroke(255, 150, 80, 60 * this.spikeExtend);
       strokeWeight(2);
       circle(0, 0, this.tipReach * 2);
     }
@@ -181,69 +205,86 @@ class Hedgehog {
       q.draw(this.spikeExtend);
     }
 
-    // 몸통 (살짝 어두운 테두리 느낌)
+    // 몸통
     noStroke();
-    fill(84, 55, 38);
-    ellipse(0, 2, 88, 70);
+    fill(flash ? color(255, 178, 178) : color(178, 132, 88));
+    ellipse(0, 0, 88, 72);
 
-    const flash = this.hurtFlash > 0 && frameCount % 6 < 3;
-    fill(flash ? color(220, 110, 110) : color(120, 84, 58));
-    ellipse(0, 0, 84, 66);
+    // 몸통 윗부분 하이라이트
+    fill(flash ? color(255, 208, 208) : color(208, 168, 122));
+    ellipse(0, -5, 74, 56);
 
     // 배
-    fill(206, 172, 128);
-    ellipse(0, 13, 52, 32);
+    fill(250, 230, 196);
+    ellipse(0, 15, 50, 34);
 
     // 발
-    fill(86, 56, 40);
-    ellipse(-16, 33, 18, 10);
-    ellipse(16, 33, 18, 10);
+    fill(150, 106, 72);
+    ellipse(-16, 33, 19, 10);
+    ellipse(16, 33, 19, 10);
 
     // 얼굴 (크림색)
-    fill(240, 217, 176);
-    ellipse(f * 17, 4, 50, 44);
-
-    // 뾰족한 주둥이
-    triangle(f * 18, -1, f * 52, 12, f * 18, 27);
+    fill(253, 236, 204);
+    ellipse(f * 14, 4, 58, 50);
 
     // 볼
-    fill(232, 132, 132, 110);
-    ellipse(f * 5, 18, 13, 8);
+    fill(245, 152, 152, 120);
+    ellipse(f * -2, 13, 14, 9);
+    ellipse(f * 31, 13, 13, 8);
 
-    // 눈
+    // 눈 / 깜빡임
+    const blinkCycle = (frameCount + this.blinkSeed) % 290;
+    const blinking = !this.dead && blinkCycle < 7;
+
     if (this.dead) {
-      stroke(38, 27, 23);
-      strokeWeight(2.5);
-      line(f * 23 - 5, -15, f * 23 + 5, -5);
-      line(f * 23 + 5, -15, f * 23 - 5, -5);
+      stroke(74, 50, 38);
+      strokeWeight(2.6);
+      line(-4, -13, 4, -3);
+      line(4, -13, -4, -3);
+      line(f * 20 - 4, -13, f * 20 + 4, -3);
+      line(f * 20 + 4, -13, f * 20 - 4, -3);
+    } else if (blinking) {
+      noFill();
+      stroke(74, 50, 38);
+      strokeWeight(2.4);
+      arc(0, -7, 13, 8, 0.15, PI - 0.15);
+      arc(f * 20, -7, 13, 8, 0.15, PI - 0.15);
     } else {
       noStroke();
-      fill(38, 27, 23);
-      circle(f * 23, -10, 10);
+      fill(62, 43, 34);
+      ellipse(0, -8, 13, 15);
+      ellipse(f * 20, -8, 13, 15);
 
-      // 눈 반짝임
-      fill(255, 255, 255, 230);
-      circle(f * 23 + 2, -12, 3.2);
+      // 반짝이는 눈동자 하이라이트
+      fill(255, 255, 255, 240);
+      circle(2.5, -11, 4.5);
+      circle(f * 20 + 2.5, -11, 4.5);
+      fill(255, 255, 255, 190);
+      circle(-2, -4, 2.2);
+      circle(f * 20 - 2, -4, 2.2);
     }
 
     // 코
     noStroke();
-    fill(38, 27, 23);
-    circle(f * 51, 12, 9);
+    fill(86, 58, 44);
+    ellipse(f * 14, 9, 10, 8);
+    fill(255, 255, 255, 120);
+    circle(f * 14 - 2, 7, 2.4);
 
-    // 입
+    // 입 (작고 귀여운 "ω" 모양)
     noFill();
-    stroke(102, 68, 50);
-    strokeWeight(1.5);
-    arc(f * 39, 21, 9, 7, 0.15, PI - 0.15);
+    stroke(120, 82, 60);
+    strokeWeight(1.6);
+    arc(f * 9, 17, 8, 7, 0.1, PI - 0.1);
+    arc(f * 17, 17, 8, 7, 0.1, PI - 0.1);
 
     // 체력이 낮으면 식은땀 한 방울
     if (!this.dead && this.health / this.maxHealth < 0.35) {
       noStroke();
-      fill(140, 200, 255, 190);
-      const sx = f * -10;
-      ellipse(sx, -20, 6, 8);
-      triangle(sx - 3.5, -20, sx + 3.5, -20, sx, -29);
+      fill(150, 205, 255, 200);
+      const sx = f * -14;
+      ellipse(sx, -22, 6, 8);
+      triangle(sx - 3.5, -22, sx + 3.5, -22, sx, -31);
     }
 
     pop();

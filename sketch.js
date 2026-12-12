@@ -24,9 +24,17 @@ let shake = 0;         // 화면 흔들림
 let hurtVignette = 0;  // 맞았을 때 화면 가장자리가 붉어지는 효과
 let hintTimer = 0;     // "가시를 세우세요" 안내 문구 타이머
 
-let aimX = 0;          //내 고슴도치가 따라갈 목표 지점
+let aimX = 0;          // 내 고슴도치가 따라갈 목표 지점
 let aimY = 0;
 let hasMovedMouse = false; // 마우스를 한 번이라도 움직였는지
+
+// 너무 멀어지면 "외로움"으로 둘 다 피가 줄어요.
+let lonelyTimer = 0;       // 멀리 떨어져 있던 시간(프레임)
+let lonelyFlash = 0;       // 외로움 경고 효과
+let gameReason = "spikes"; // 게임이 끝난 이유: "spikes" 또는 "lonely"
+
+const LONELY_TICK = 55;    // 이 프레임마다 한 번씩 피가 줄어요 (약 0.9초)
+const LONELY_DAMAGE = 4;   // 외로울 때 한 번에 줄어드는 피
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
@@ -68,6 +76,8 @@ function draw() {
     rival.wander();
 
     handleContact(d);
+    handleLoneliness(d);
+    checkDeaths();
   } else {
     // 게임이 끝나면 움직임만 멈추고 가시는 천천히 정리돼요.
     player.spikeTarget = player.dead ? 0 : 0.15;
@@ -82,6 +92,7 @@ function draw() {
 
   hintTimer = max(0, hintTimer - 1);
   hurtVignette = max(0, hurtVignette - 3);
+  lonelyFlash = max(0, lonelyFlash - 2);
   shake *= 0.86;
 
   // ---------- 화면 흔들림과 함께 게임 세계 그리기 ----------
@@ -89,6 +100,9 @@ function draw() {
   const sx = shake > 0.3 ? random(-shake, shake) : 0;
   const sy = shake > 0.3 ? random(-shake, shake) : 0;
   translate(sx, sy);
+
+  // 두 고슴도치 사이의 거리(유대)를 먼저 그려요.
+  drawBond();
 
   // 아래쪽에 있는 고슴도치를 나중에 그려서 앞뒤 느낌을 줍니다.
   const actors = [player, rival].sort((a, b) => a.pos.y - b.pos.y);
@@ -104,10 +118,12 @@ function draw() {
   // ---------- UI ----------
   drawHUD();
   drawVignette();
+  drawLonelyVignette();
 
   if (gameState === "playing") {
     drawInstructions();
     drawHint();
+    drawLonelyWarning();
   }
 
   if (gameState === "over") {
@@ -150,12 +166,14 @@ function handleContact(d) {
 
   // 내 가시가 라이벌을 찌름
   if (a.spikeExtend > 0.4 && playerCanHit && b.takeDamage(8)) {
+    gameReason = "spikes";
     spawnHitEffect(b, a);
     shake = max(shake, 8);
   }
 
   // 라이벌의 가시가 나를 찌름
   if (b.spikeExtend > 0.4 && rivalCanHit && a.takeDamage(8)) {
+    gameReason = "spikes";
     spawnHitEffect(a, b);
     hurtVignette = 130;
     shake = max(shake, 11);
@@ -165,12 +183,68 @@ function handleContact(d) {
   if (a.spikeExtend <= 0.4 && b.spikeExtend <= 0.4) {
     hintTimer = max(hintTimer, 50);
   }
+}
 
-  if (a.dead && b.dead) {
+// ============================================================
+//  외로움 규칙 — 너무 멀어져도 아파요
+// ============================================================
+
+// "이 정도까지는 함께 있는 것"이라고 느끼는 최대 거리
+function maxComfortDistance() {
+  return constrain(width * 0.42, 300, 560);
+}
+
+function handleLoneliness(d) {
+  const tooFar = d > maxComfortDistance();
+
+  if (tooFar) {
+    lonelyTimer += 1;
+
+    // 일정 시간마다 둘 다 조금씩 외로워져요.
+    if (lonelyTimer >= LONELY_TICK) {
+      lonelyTimer = 0;
+      lonelyFlash = 110;
+      gameReason = "lonely";
+
+      player.drainHealth(LONELY_DAMAGE);
+      rival.drainHealth(LONELY_DAMAGE);
+      shake = max(shake, 3);
+
+      // 두 고슴도치 사이에서 보랏빛 파티클이 흩어져요.
+      spawnLonelyEffect(
+        (player.pos.x + rival.pos.x) / 2,
+        (player.pos.y + rival.pos.y) / 2
+      );
+    }
+  } else {
+    // 다시 가까워지면 외로움이 천천히 풀려요.
+    lonelyTimer = max(0, lonelyTimer - 2);
+  }
+}
+
+function spawnLonelyEffect(x, y) {
+  hitSparks.burst(x, y, 12, {
+    angle: -HALF_PI,
+    spread: PI,
+    speedMin: 1,
+    speedMax: 3.5,
+    lifeMin: 25,
+    lifeMax: 50,
+    sizeMin: 2,
+    sizeMax: 4.5,
+    gravity: -0.02,
+    colors: [color(170, 145, 220), color(205, 178, 235), color(140, 150, 220)]
+  });
+}
+
+function checkDeaths() {
+  if (gameState === "over") return;
+
+  if (player.dead && rival.dead) {
     endGame("draw");
-  } else if (a.dead) {
+  } else if (player.dead) {
     endGame("lose");
-  } else if (b.dead) {
+  } else if (rival.dead) {
     endGame("win");
   }
 }
@@ -246,10 +320,13 @@ function restartGame() {
 
   gameState = "playing";
   gameResult = "";
+  gameReason = "spikes";
   gameOverAt = 0;
   shake = 0;
   hurtVignette = 0;
   hintTimer = 0;
+  lonelyTimer = 0;
+  lonelyFlash = 0;
 
   if (!hasMovedMouse) {
     aimX = width / 2;
@@ -265,49 +342,51 @@ function createBackground() {
   bgLayer = createGraphics(width, height);
   const ctx = bgLayer.drawingContext;
 
-  // 밤하늘 같은 세로 그라데이션
-  const sky = ctx.createLinearGradient(0, 0, 0, height);
-  sky.addColorStop(0, "#0a1418");
-  sky.addColorStop(0.5, "#10231f");
-  sky.addColorStop(1, "#07100d");
-  ctx.fillStyle = sky;
+  // 하얀 종이 같은 아주 밝은 배경
+  const paper = ctx.createLinearGradient(0, 0, 0, height);
+  paper.addColorStop(0, "#ffffff");
+  paper.addColorStop(0.55, "#fffdf8");
+  paper.addColorStop(1, "#fdf4e7");
+  ctx.fillStyle = paper;
   ctx.fillRect(0, 0, width, height);
 
-  // 달빛
-  const moonX = width * 0.8;
-  const moonY = height * 0.14;
-  const moon = ctx.createRadialGradient(
-    moonX,
-    moonY,
-    10,
-    moonX,
-    moonY,
-    max(width, height) * 0.55
-  );
-  moon.addColorStop(0, "rgba(150, 210, 170, 0.20)");
-  moon.addColorStop(0.4, "rgba(90, 150, 120, 0.08)");
-  moon.addColorStop(1, "rgba(0, 0, 0, 0)");
-  ctx.fillStyle = moon;
-  ctx.fillRect(0, 0, width, height);
+  // 아주 옅은 파스텔 빛 번짐
+  const blobs = [
+    { x: width * 0.18, y: height * 0.22, r: max(width, height) * 0.34, c: "rgba(255, 214, 170, 0.20)" },
+    { x: width * 0.82, y: height * 0.18, r: max(width, height) * 0.30, c: "rgba(198, 235, 214, 0.18)" },
+    { x: width * 0.5, y: height * 0.95, r: max(width, height) * 0.42, c: "rgba(226, 210, 255, 0.16)" }
+  ];
 
-  // 아래쪽 안개
-  const mist = ctx.createLinearGradient(0, height * 0.6, 0, height);
-  mist.addColorStop(0, "rgba(40, 80, 60, 0)");
-  mist.addColorStop(1, "rgba(60, 110, 85, 0.12)");
-  ctx.fillStyle = mist;
-  ctx.fillRect(0, 0, width, height);
+  for (const b of blobs) {
+    const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+    g.addColorStop(0, b.c);
+    g.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, width, height);
+  }
 
-  // 가장자리 비네트
+  // 아주 작은 종이 점 무늬
+  ctx.fillStyle = "rgba(190, 160, 120, 0.10)";
+  const gap = 34;
+  for (let y = gap; y < height; y += gap) {
+    for (let x = gap; x < width; x += gap) {
+      ctx.beginPath();
+      ctx.arc(x, y, 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 아주 옅은 가장자리 음영
   const vig = ctx.createRadialGradient(
     width / 2,
     height / 2,
-    min(width, height) * 0.2,
+    min(width, height) * 0.45,
     width / 2,
     height / 2,
-    max(width, height) * 0.75
+    max(width, height) * 0.85
   );
-  vig.addColorStop(0, "rgba(0,0,0,0)");
-  vig.addColorStop(1, "rgba(0,0,0,0.55)");
+  vig.addColorStop(0, "rgba(200, 170, 130, 0)");
+  vig.addColorStop(1, "rgba(200, 170, 130, 0.10)");
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, width, height);
 }
@@ -335,12 +414,81 @@ function drawFireflies() {
     const x = f.x + sin(frameCount * 0.004 * f.speed + f.phase) * 14;
     const y = f.y + cos(frameCount * 0.003 * f.speed + f.phase * 1.3) * 10;
 
-    fill(160, 255, 170, 26 * glow);
-    circle(x, y, f.size * 5);
+    fill(255, 206, 130, 34 * glow);
+    circle(x, y, f.size * 6);
 
-    fill(210, 255, 190, 150 * glow);
+    fill(240, 188, 108, 120 * glow);
     circle(x, y, f.size);
   }
+}
+
+// ============================================================
+//  두 고슴도치의 거리(유대) 표시
+// ============================================================
+
+function drawBond() {
+  if (!player || !rival || gameState === "over") return;
+
+  const d = dist(player.pos.x, player.pos.y, rival.pos.x, rival.pos.y);
+  const comfort = maxComfortDistance();
+  const tooFar = d > comfort;
+  const tooClose = d < 130;
+
+  let lineColor = color(120, 190, 150, 95);
+  let heartColor = color(238, 120, 140, 170);
+
+  if (tooFar) {
+    lineColor = color(150, 120, 210, 125);
+    heartColor = color(160, 130, 210, 175);
+  } else if (tooClose) {
+    lineColor = color(240, 120, 110, 110);
+    heartColor = color(240, 120, 120, 175);
+  }
+
+  const ax = player.pos.x;
+  const ay = player.pos.y - 52;
+  const bx = rival.pos.x;
+  const by = rival.pos.y - 52;
+
+  // 두 고슴도치를 잇는 점선
+  noFill();
+  stroke(lineColor);
+  strokeWeight(2);
+  const steps = 26;
+  for (let i = 2; i < steps - 2; i += 2) {
+    const t1 = i / steps;
+    const t2 = (i + 1) / steps;
+    line(
+      lerp(ax, bx, t1),
+      lerp(ay, by, t1),
+      lerp(ax, bx, t2),
+      lerp(ay, by, t2)
+    );
+  }
+
+  // 가운데에 두근거리는 하트
+  const mx = (ax + bx) / 2;
+  const my = (ay + by) / 2;
+  const closeness = constrain(1 - d / (comfort * 1.35), 0.18, 1);
+  const beat = 1 + sin(frameCount * 0.12) * 0.12;
+
+  drawHeart(mx, my + sin(frameCount * 0.06) * 4, 16 * closeness * beat, heartColor);
+
+  if (tooFar) {
+    drawHeart(mx - 30, my + 12, 8, color(160, 130, 210, 100));
+    drawHeart(mx + 28, my - 8, 6, color(160, 130, 210, 80));
+  }
+}
+
+function drawHeart(x, y, size, c) {
+  push();
+  translate(x, y);
+  noStroke();
+  fill(c);
+  circle(-size * 0.22, -size * 0.12, size * 0.62);
+  circle(size * 0.22, -size * 0.12, size * 0.62);
+  triangle(-size * 0.48, 0, size * 0.48, 0, 0, size * 0.55);
+  pop();
 }
 
 // ============================================================
@@ -352,15 +500,15 @@ function drawHUD() {
 
   // 제목
   noStroke();
-  fill(255, 238, 210, 245);
+  fill(92, 66, 48, 245);
   textStyle(BOLD);
   textSize(min(28, width * 0.038));
   text("고슴도치 딜레마", width / 2, 18);
 
   textStyle(NORMAL);
   textSize(12);
-  fill(255, 255, 255, 115);
-  text("가까이 있으면 서로 다친다", width / 2, 54);
+  fill(150, 118, 92, 185);
+  text("가까우면 가시, 멀면 외로움", width / 2, 54);
 
   // 체력 카드
   const cardW = min(250, (width - 80) / 2);
@@ -372,18 +520,18 @@ function drawHUD() {
 }
 
 function drawHealthCard(x, y, w, h, hedgehog, title, subtitle) {
-  // 카드 배경
+  // 카드 배경 (하얀 배경 위에 떠 있는 느낌)
   noStroke();
-  fill(6, 14, 13, 180);
+  fill(255, 252, 246, 232);
   rect(x, y, w, h, 14);
 
-  stroke(255, 255, 255, 22);
+  stroke(196, 166, 132, 105);
   noFill();
   rect(x, y, w, h, 14);
   noStroke();
 
   // 피 한 방울 아이콘
-  fill(225, 55, 70);
+  fill(225, 65, 80);
   circle(x + 22, y + 25, 12);
   triangle(x + 16, y + 23, x + 28, y + 23, x + 22, y + 12);
 
@@ -391,20 +539,20 @@ function drawHealthCard(x, y, w, h, hedgehog, title, subtitle) {
   textAlign(LEFT, CENTER);
   textSize(14);
   textStyle(BOLD);
-  fill(255, 240, 215, 235);
+  fill(92, 66, 48, 240);
   text(title, x + 42, y + 19);
 
   textStyle(NORMAL);
   if (w > 185) {
     textSize(10.5);
-    fill(255, 255, 255, 105);
+    fill(150, 118, 92, 160);
     text(subtitle, x + 42, y + 34);
   }
 
   // 체력 숫자
   textAlign(RIGHT, CENTER);
   textSize(12);
-  fill(255, 255, 255, 190);
+  fill(120, 88, 62, 205);
   text(`${ceil(hedgehog.health)}`, x + w - 16, y + 20);
 
   // 체력 바
@@ -413,21 +561,21 @@ function drawHealthCard(x, y, w, h, hedgehog, title, subtitle) {
   const barW = w - 60;
   const ratio = hedgehog.health / hedgehog.maxHealth;
 
-  fill(255, 255, 255, 22);
+  fill(226, 208, 190, 150);
   rect(barX, barY, barW, 9, 4.5);
 
-  fill(lerpColor(color(120, 25, 35), color(240, 65, 80), ratio));
+  fill(lerpColor(color(178, 52, 64), color(240, 92, 108), ratio));
   rect(barX, barY, barW * ratio, 9, 4.5);
 
   if (ratio < 0.35 && !hedgehog.dead) {
-    fill(255, 90, 100, 70 * (0.5 + 0.5 * sin(frameCount * 0.25)));
+    fill(235, 60, 80, 60 * (0.5 + 0.5 * sin(frameCount * 0.25)));
     rect(barX, barY, barW * ratio, 9, 4.5);
   }
 }
 
 function drawInstructions() {
   const line1 = "마우스로 이동  ·  클릭(누르고 있기)으로 가시 세우기";
-  const line2 = "가시에 닿으면 피가 줄어요 — 라이벌의 가시를 조심!";
+  const line2 = "가시에 닿거나 너무 멀어지면 피가 줄어요";
 
   // 화면이 좁으면 글씨를 자동으로 줄여요.
   let fontSize = 13;
@@ -443,20 +591,20 @@ function drawInstructions() {
   const y = height - 76;
 
   noStroke();
-  fill(5, 12, 11, 175);
+  fill(255, 252, 246, 228);
   rect(x, y, w, h, 18);
 
-  stroke(255, 255, 255, 18);
+  stroke(196, 166, 132, 100);
   noFill();
   rect(x, y, w, h, 18);
 
   noStroke();
   textAlign(CENTER, CENTER);
-  fill(255, 255, 255, 185);
+  fill(100, 74, 52, 220);
   text(line1, width / 2, y + 17);
 
   textSize(max(10, fontSize - 1.5));
-  fill(255, 200, 150, 150);
+  fill(198, 108, 68, 205);
   text(line2, width / 2, y + 37);
 }
 
@@ -505,20 +653,65 @@ function drawCursor() {
   const pulse = sin(frameCount * 0.1) * 2;
 
   noFill();
-  stroke(255, 235, 200, 85);
+  stroke(126, 90, 60, 135);
   strokeWeight(1.5);
   circle(aimX, aimY, 20 + pulse);
 
   noStroke();
-  fill(255, 235, 200, 210);
+  fill(110, 76, 50, 220);
   circle(aimX, aimY, 3);
+}
+
+// 외로울 때 화면 가장자리가 보랏빛으로 물들어요.
+function drawLonelyVignette() {
+  if (lonelyFlash <= 0) return;
+
+  const ctx = drawingContext;
+  const g = ctx.createRadialGradient(
+    width / 2,
+    height / 2,
+    min(width, height) * 0.3,
+    width / 2,
+    height / 2,
+    max(width, height) * 0.72
+  );
+
+  const alpha = 0.22 * (lonelyFlash / 110);
+  g.addColorStop(0, "rgba(140, 110, 210, 0)");
+  g.addColorStop(1, `rgba(140, 110, 210, ${alpha})`);
+
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, width, height);
+}
+
+// 너무 멀어졌을 때 띄우는 경고 문구
+function drawLonelyWarning() {
+  if (lonelyTimer <= 0) return;
+
+  const pulse = 0.6 + 0.4 * sin(frameCount * 0.18);
+  const msg = "너무 멀어요! 외로워서 둘 다 피가 줄어요";
+
+  textSize(13);
+  textStyle(BOLD);
+  const w = textWidth(msg) + 42;
+  const x = width / 2 - w / 2;
+  const y = height - 178;
+
+  noStroke();
+  fill(150, 120, 210, 95 + 70 * pulse);
+  rect(x, y, w, 34, 17);
+
+  fill(255, 255, 255, 245);
+  textAlign(CENTER, CENTER);
+  text(msg, width / 2, y + 17);
+  textStyle(NORMAL);
 }
 
 function drawGameOver() {
   const t = constrain((millis() - gameOverAt) / 450, 0, 1);
 
   noStroke();
-  fill(4, 8, 8, 205 * t);
+  fill(255, 252, 246, 228 * t);
   rect(0, 0, width, height);
 
   let title = "";
@@ -526,10 +719,13 @@ function drawGameOver() {
 
   if (gameResult === "win") {
     title = "라이벌이 쓰러졌다";
-    subtitle = "하지만 가시는 양쪽에 있었다.";
+    subtitle = "가시는 양쪽에 있었다.";
   } else if (gameResult === "lose") {
     title = "당신이 쓰러졌다";
     subtitle = "가까이 다가간 만큼, 더 아팠다.";
+  } else if (gameReason === "lonely") {
+    title = "둘 다 외로움에 쓰러졌다";
+    subtitle = "너무 멀리 떨어져 있던 시간이 길었다.";
   } else {
     title = "서로가 서로를 찔렀다";
     subtitle = "너무 가까웠던 두 고슴도치의 끝.";
@@ -538,21 +734,21 @@ function drawGameOver() {
   const cy = height * 0.46;
 
   textAlign(CENTER, CENTER);
-  fill(255, 233, 200, 255 * t);
+  fill(92, 62, 44, 255 * t);
   textStyle(BOLD);
   textSize(min(50, width * 0.065));
   text(title, width / 2, cy - 50);
 
   textStyle(NORMAL);
-  fill(255, 255, 255, 205 * t);
+  fill(120, 96, 76, 215 * t);
   textSize(15);
   text(subtitle, width / 2, cy + 8);
 
-  fill(255, 195, 135, 225 * t);
+  fill(198, 112, 74, 235 * t);
   textSize(13);
-  text("고슴도치 딜레마 — 가까이 있으면 서로를 다치게 한다.", width / 2, cy + 48);
+  text("고슴도치 딜레마 — 가까우면 아프고, 멀면 외롭다.", width / 2, cy + 48);
 
-  fill(255, 255, 255, 140 * t);
+  fill(140, 110, 88, 175 * t);
   textSize(13);
   text("R 키를 누르거나 화면을 클릭하면 다시 시작", width / 2, cy + 88);
 }
@@ -571,6 +767,23 @@ function mousePressed() {
   // 게임 오버 화면에서 잠시 뒤 클릭하면 다시 시작
   if (gameState === "over" && millis() - gameOverAt > 650) {
     restartGame();
+    return;
+  }
+
+  // 가시를 세울 때 몸 주변에서 반짝이는 파티클이 터져요.
+  if (gameState === "playing" && player) {
+    hitSparks.burst(player.pos.x, player.pos.y, 16, {
+      angle: random(TWO_PI),
+      spread: TWO_PI,
+      speedMin: 2.5,
+      speedMax: 6,
+      lifeMin: 10,
+      lifeMax: 24,
+      sizeMin: 2,
+      sizeMax: 4.5,
+      gravity: 0,
+      colors: [color(255, 220, 150), color(255, 170, 90)]
+    });
   }
 }
 

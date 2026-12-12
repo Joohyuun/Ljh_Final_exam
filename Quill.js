@@ -13,10 +13,10 @@ class Quill {
     this.width = random(5, 8) * (0.8 + strength * 0.35);
 
     const palette = [
-      color(74, 48, 35),
-      color(96, 62, 42),
-      color(122, 80, 52),
-      color(150, 101, 63)
+      color(120, 86, 60),
+      color(146, 106, 72),
+      color(170, 128, 88),
+      color(198, 160, 112)
     ];
     this.color = random(palette);
   }

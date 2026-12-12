@@ -3,7 +3,7 @@ body {
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background: #081210;
+  background: #fdf8f0;
   cursor: none; /* 마우스 대신 게임 안에서 조준점을 직접 그려요. */
 }
 
