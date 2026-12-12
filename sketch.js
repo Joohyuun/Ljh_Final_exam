@@ -79,7 +79,16 @@ function draw() {
     rival.updateVisuals();
 
     player.follow(aimX, aimY);
-    rival.wander();
+
+    // 두 고슴도치가 떨어진 정도(0 ~ 1)를 구해요.
+    // 혼자 멀리 떨어져 있을수록 라이벌의 랜덤워크 폭이 넓어져요.
+    const chill = constrain(
+      map(d, comfortDistance() * 0.45, comfortDistance() * 1.25, 0, 1),
+      0,
+      1
+    );
+    rival.wander(chill);
+    player.shiver = chill * 0.9;
 
     handleContact(d);
     handleDistance(d);
@@ -94,6 +103,8 @@ function draw() {
 
     player.vel.mult(0.9);
     rival.vel.mult(0.9);
+    player.shiver *= 0.9;
+    rival.shiver *= 0.9;
   }
 
   hintTimer = max(0, hintTimer - 1);

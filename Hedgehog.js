@@ -16,6 +16,8 @@ class Hedgehog {
 
     this.facing = options.facing ?? 1; // 1: 오른쪽, -1: 왼쪽
     this.walkPhase = random(TWO_PI);
+    this.blinkSeed = random(290);      // 깜빡이는 타이밍을 서로 다르게 해요.
+    this.shiver = 0;                   // 추워서 부들부들 떠는 정도
 
     // 클릭하면 이 값이 1에 가까워지면서 가시가 길어져요.
     this.spikeExtend = 0;
@@ -76,20 +78,30 @@ class Hedgehog {
   }
 
   // 노이즈를 이용한 랜덤워크
-  wander() {
+  // chill(0~1): 0이면 가까이 있어 따뜻함, 1이면 멀리 떨어져 추움.
+  // 추울수록 방향이 더 크게 흔들려서 넓고 불안하게 돌아다녀요.
+  wander(chill = 0) {
     if (this.dead) return;
 
+    const cold = constrain(chill, 0, 1);
+    this.shiver = cold;
+
     // 시간에 따라 방향이 조금씩 바뀌어요.
-    const n = noise(this.noiseSeed, frameCount * 0.006);
-    this.wanderAngle += map(n, 0, 1, -0.08, 0.08);
+    // 폭이 넓을수록 한 방향으로 더 오래, 더 멀리 걸어가요.
+    const wobble = map(cold, 0, 1, 0.07, 0.10);
+    const n = noise(this.noiseSeed, frameCount * 0.004);
+    this.wanderAngle += map(n, 0, 1, -wobble, wobble);
 
     // 아주 가끔 크게 방향을 돌려서 예측할 수 없게 만듭니다.
-    if (random() < 0.002) {
-      this.wanderAngle += random(-1.4, 1.4);
+    // 혼자 떨어져 있을수록 더 자주, 더 크게 꺾여서 캔버스 끝까지 갑니다.
+    if (random() < 0.004 + 0.014 * cold) {
+      const turn = map(cold, 0, 1, 1.6, 2.8);
+      this.wanderAngle += random(-turn, turn);
     }
 
     // 캔버스 가장자리에 가까워지면 중앙 쪽으로 서서히 방향을 틀어요.
-    const margin = 110;
+    // 추울 때는 가장자리 가까이까지 더 넓게 돌아다녀요.
+    const margin = map(cold, 0, 1, 96, 52);
     if (
       this.pos.x < margin ||
       this.pos.x > width - margin ||
@@ -100,10 +112,15 @@ class Hedgehog {
         height / 2 - this.pos.y,
         width / 2 - this.pos.x
       );
-      this.wanderAngle = lerpAngle(this.wanderAngle, toCenter, 0.04);
+      this.wanderAngle = lerpAngle(
+        this.wanderAngle,
+        toCenter,
+        map(cold, 0, 1, 0.035, 0.010)
+      );
     }
 
-    const speed = 2.4;
+    // 추울수록 조금 더 빠르게 서성여요.
+    const speed = map(cold, 0, 1, 2.4, 3.4);
     const desired = createVector(
       cos(this.wanderAngle) * speed,
       sin(this.wanderAngle) * speed
@@ -183,13 +200,18 @@ class Hedgehog {
     const f = this.facing;
     const flash = this.hurtFlash > 0 && frameCount % 6 < 3;
 
+    // 추울 때는 아주 작게 부들부들 떨어요.
+    const shiverX = !this.dead && this.shiver > 0.05
+      ? sin(frameCount * 1.9 + this.blinkSeed) * this.shiver * 0.9
+      : 0;
+
     // 바닥 그림자 (하얀 배경이라 아주 연하게)
     noStroke();
     fill(140, 105, 70, 26);
     ellipse(this.pos.x, this.pos.y + 38, 86, 16);
 
     push();
-    translate(this.pos.x, this.pos.y + bob);
+    translate(this.pos.x + shiverX, this.pos.y + bob);
     rotate(constrain(this.vel.x * 0.008, -0.07, 0.07));
 
     // 동그란 귀 (몸통 뒤에 살짝 보여요)
