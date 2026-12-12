@@ -368,7 +368,6 @@ function spawnFallingQuills(victim, attacker) {
       angleVel: random(-0.25, 0.25),
       length: random(8, 14),
       width: random(3, 5.5),
-      life: random(60, 90),
       color: random(quillPalette())
     });
   }
