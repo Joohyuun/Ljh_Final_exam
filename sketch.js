@@ -14,6 +14,7 @@ let player;
 let rival;
 let blood;          // 피 / 불똥 파티클 시스템
 let hitSparks;      // 타격 지점의 반짝임
+let fallingQuills;  // 맞았을 때 톡 떨어져 나오는 가시 파티클
 
 let fireflies = [];
 let bgLayer;
@@ -117,6 +118,7 @@ function draw() {
 
   blood.run();
   hitSparks.run();
+  fallingQuills.run();
 
   pop();
 
@@ -328,6 +330,46 @@ function spawnHitEffect(victim, attacker) {
     gravity: 0.05,
     colors: [color(255, 220, 150), color(255, 150, 80)]
   });
+
+  // 시적 허용: 찔린 고슴도치의 가시 몇 개가 톡 떨어져 나와요.
+  spawnFallingQuills(victim, attacker);
+}
+
+// 맞은 고슴도치 몸에서 가시 파티클을 흩뿌려요.
+function spawnFallingQuills(victim, attacker) {
+  const away = atan2(
+    victim.pos.y - attacker.pos.y,
+    victim.pos.x - attacker.pos.x
+  );
+
+  for (let i = 0; i < 7; i++) {
+    const a = away + random(-1.3, 1.3);
+    const radius = random(20, 34);
+    const px = victim.pos.x + cos(a) * radius;
+    const py = victim.pos.y + sin(a) * radius * 0.8 - 6;
+    const speed = random(1.2, 3.2);
+
+    fallingQuills.add(px, py, {
+      vx: cos(a) * speed,
+      // 살짝 튀어오른 뒤 곧바로 아래로 떨어지게 해요.
+      vy: sin(a) * 0.8 + random(-1.8, -0.3),
+      angle: random(TWO_PI),
+      angleVel: random(-0.25, 0.25),
+      length: random(8, 14),
+      width: random(3, 5.5),
+      life: random(60, 90),
+      color: random(quillPalette())
+    });
+  }
+}
+
+function quillPalette() {
+  return [
+    color(120, 86, 60),
+    color(146, 106, 72),
+    color(170, 128, 88),
+    color(198, 160, 112)
+  ];
 }
 
 function bloodPalette() {
@@ -363,6 +405,7 @@ function restartGame() {
 
   blood = new ParticleSystem();
   hitSparks = new ParticleSystem();
+  fallingQuills = new FallingQuillSystem();
 
   gameState = "playing";
   gameResult = "";
