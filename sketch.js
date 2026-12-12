@@ -42,6 +42,11 @@ const COLD_DAMAGE = 4;     // 추울 때 한 번에 줄어드는 피
 const HEAL_TICK = 40;      // 이 프레임마다 체력 회복 (약 0.67초)
 const HEAL_AMOUNT = 1;     // 회복될 때 한 번에 차는 피
 
+// "따뜻한" 거리 구간 — 가시가 닿을 듯 말 듯한 아주 좁은 구간이에요.
+// (가시를 최대로 뻗으면 약 112px까지 닿아요. 그 바로 바깥부터 따뜻해요.)
+const COZY_NEAR = 126;     // 이보다 가까우면 가시에 찔릴 수 있어 회복하지 않아요.
+const COZY_FAR = 220;      // 이보다 조금만 멀어져도 바로 추워져요.
+
 function setup() {
   createCanvas(windowWidth, windowHeight);
   pixelDensity(1);
@@ -81,9 +86,9 @@ function draw() {
     player.follow(aimX, aimY);
 
     // 두 고슴도치가 떨어진 정도(0 ~ 1)를 구해요.
-    // 혼자 멀리 떨어져 있을수록 라이벌의 랜덤워크 폭이 넓어져요.
+    // 추위가 시작되는 순간부터 라이벌이 더 넓게 서성여요.
     const chill = constrain(
-      map(d, comfortDistance() * 0.45, comfortDistance() * 1.25, 0, 1),
+      map(d, comfortDistance(), comfortDistance() * 1.35, 0, 1),
       0,
       1
     );
@@ -208,9 +213,9 @@ function handleContact(d) {
 //  거리 규칙 — 너무 멀면 춥고, 적당하면 따뜻해요
 // ============================================================
 
-// "이 정도까지는 함께 있어야 따뜻한" 최대 거리
+// "이 거리까지만 함께 있어도 따뜻한" 최대 거리
 function comfortDistance() {
-  return constrain(width * 0.42, 300, 560);
+  return COZY_FAR;
 }
 
 function handleDistance(d) {
@@ -243,7 +248,7 @@ function handleDistance(d) {
   coldTimer = max(0, coldTimer - 2);
 
   // 너무 가까우면 가시가 위험하니 회복은 잠깐 쉬어요.
-  if (d < 130) {
+  if (d < COZY_NEAR) {
     healTimer = max(0, healTimer - 2);
     return;
   }
@@ -532,7 +537,7 @@ function drawBond() {
   const d = dist(player.pos.x, player.pos.y, rival.pos.x, rival.pos.y);
   const comfort = comfortDistance();
   const tooFar = d > comfort;
-  const tooClose = d < 130;
+  const tooClose = d < COZY_NEAR;
   const warm = !tooFar && !tooClose;
 
   let lineColor = color(120, 190, 150, 95);
@@ -685,7 +690,7 @@ function drawHealthCard(x, y, w, h, hedgehog, title, subtitle) {
 
 function drawInstructions() {
   const line1 = "마우스로 이동  ·  클릭(누르고 있기)으로 가시 세우기";
-  const line2 = "너무 가까우면 가시, 너무 멀면 추위 — 적당한 거리에서 회복";
+  const line2 = "가시가 닿을 듯 말 듯한 거리에서만 피가 천천히 회복돼요";
 
   // 화면이 좁으면 글씨를 자동으로 줄여요.
   let fontSize = 13;
@@ -825,7 +830,7 @@ function drawWarmHint() {
   if (gameState !== "playing") return;
 
   const d = dist(player.pos.x, player.pos.y, rival.pos.x, rival.pos.y);
-  if (d < 130 || d > comfortDistance()) return;
+  if (d < COZY_NEAR || d > comfortDistance()) return;
   if (player.health >= player.maxHealth && rival.health >= rival.maxHealth) return;
 
   const pulse = 0.6 + 0.4 * sin(frameCount * 0.12);
